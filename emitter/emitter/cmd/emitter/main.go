@@ -45,6 +45,9 @@ func run() error {
 	rate := flag.Float64("rate", envFloat("RATE_PER_WORKER", 5),
 		"Average requests/second per worker (env: RATE_PER_WORKER)")
 
+	listenAddr := flag.String("listen", envString("EMITTER_LISTEN_ADDR", ""),
+		"Serve an on-demand trigger endpoint at this address instead of running the load test")
+
 	flag.Usage = func() {
 		fmt.Fprintf(os.Stderr, "Usage: emitter [flags]\n\n")
 		flag.PrintDefaults()
@@ -75,6 +78,10 @@ func run() error {
 	}
 
 	e := emitter.New(cfg)
+
+	if *listenAddr != "" {
+		return runTriggerServer(*listenAddr, e)
+	}
 
 	ctx, cancel := context.WithTimeout(context.Background(), *duration)
 	defer cancel()

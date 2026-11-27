@@ -17,6 +17,18 @@ services:
       - traced
     restart: unless-stopped
 
+  emitter-trigger:
+    build:
+      context: ./emitter
+    command: ["-listen", ":8082"]
+    env_file:
+      - path: .env
+    ports:
+      - "127.0.0.1:8082:8082"
+    networks:
+      - traced
+    restart: unless-stopped
+
   emitter:
     build:
       context: ./emitter

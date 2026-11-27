@@ -36,6 +36,11 @@ type SentRecord struct {
 	SpanCount int
 }
 
+type TriggerResult struct {
+	TraceID   string `json:"trace_id"`
+	SpanCount int    `json:"span_count"`
+}
+
 // Emitter orchestrates the worker pool and dispatches span batches to the target API.
 type Emitter struct {
 	cfg    Config
@@ -68,6 +73,20 @@ func (e *Emitter) Sent() map[string]SentRecord {
 		out[k] = v
 	}
 	return out
+}
+
+// EmitOnce generates and sends one trace immediately.
+func (e *Emitter) EmitOnce(ctx context.Context) (TriggerResult, error) {
+	rng := rand.New(rand.NewSource(time.Now().UnixNano()))
+	spans := e.generateTrace(rng)
+	if err := e.postSpans(ctx, spans); err != nil {
+		return TriggerResult{}, err
+	}
+
+	return TriggerResult{
+		TraceID:   spans[0].TraceID,
+		SpanCount: len(spans),
+	}, nil
 }
 
 type serviceOp struct {

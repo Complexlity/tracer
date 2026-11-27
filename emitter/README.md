@@ -80,7 +80,7 @@ cp .env.example .env
 
 | Command | What it does |
 |---|---|
-| `make up` | Serves the dashboard at [http://localhost:8081](http://localhost:8081) |
+| `make up` | Serves the dashboard at [http://localhost:8081](http://localhost:8081) and the trigger API at `http://localhost:8082` |
 | `make emit` | Runs the emitter + verifier against your API |
 | `make down` | Stops everything |
 
@@ -88,11 +88,11 @@ cp .env.example .env
 
 | Command | What it does |
 |---|---|
-| `docker compose up -d` | Serves the dashboard at [http://localhost:8081](http://localhost:8081) |
+| `docker compose up -d` | Serves the dashboard at [http://localhost:8081](http://localhost:8081) and the trigger API at `http://localhost:8082` |
 | `docker compose --profile tools run --rm emitter` | Runs the emitter + verifier against your API |
 | `docker compose down` | Stops everything |
 
-Start your server first, then start the dashboard, then run the emitter.
+Start your API server first, then run `make up` (or `docker compose up -d`). Use the on-demand trigger below to send individual sample traces, or `make emit` for continuous load.
 
 ## The Emitter
 
@@ -110,6 +110,36 @@ Configure via `.env` or CLI flags:
 | `BATCH_SIZE` | `-batch` | `10` | Max spans per request |
 | `RATE_PER_WORKER` | `-rate` | `5` | Average requests/second per worker |
 | `VERIFY` | `-verify` | `true` | Run the verifier after emission |
+
+## On-demand trigger
+
+The trigger API lets you send one synthetic trace to your server whenever you need it, without starting the continuous load test. Each request sends a `POST /spans` batch containing one trace with 2–5 spans.
+
+Start the stack:
+
+```bash
+make up
+```
+
+Send a trace:
+
+```bash
+curl -X POST http://localhost:8082/trigger
+```
+
+A successful response includes the generated trace ID and span count:
+
+```json
+{"trace_id":"...","span_count":3}
+```
+
+The trigger service listens only on your local machine. Configure `TARGET_URL` in `.env` to the base URL of your API; when the API runs on the host at port 8080, use `http://host.docker.internal:8080`. View trigger requests and forwarding errors with:
+
+```bash
+docker compose logs -f emitter-trigger
+```
+
+The trigger accepts `POST` only. It returns `502` if forwarding spans to your API fails.
 
 ## The Verifier
 

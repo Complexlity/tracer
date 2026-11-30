@@ -64,7 +64,7 @@ public class SpanModel {
     @Column(nullable = false, columnDefinition = "jsonb")
     private Map<String, String> tags = new HashMap<>();
 
-    protected SpanModel() {
+    public SpanModel() {
     }
 
     public UUID getTraceId() {

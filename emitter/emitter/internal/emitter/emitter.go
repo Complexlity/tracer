@@ -76,17 +76,19 @@ func (e *Emitter) Sent() map[string]SentRecord {
 }
 
 // EmitOnce generates and sends one trace immediately.
-func (e *Emitter) EmitOnce(ctx context.Context) (TriggerResult, error) {
+func (e *Emitter) EmitOnce(ctx context.Context) (TriggerResult, string, error) {
 	rng := rand.New(rand.NewSource(time.Now().UnixNano()))
 	spans := e.generateTrace(rng)
-	if err := e.postSpans(ctx, spans); err != nil {
-		return TriggerResult{}, err
+	res, err := e.postSpans(ctx, spans); 
+	if  err != nil {
+		return TriggerResult{}, "", err
 	}
 
 	return TriggerResult{
 		TraceID:   spans[0].TraceID,
 		SpanCount: len(spans),
-	}, nil
+		
+	}, res, nil
 }
 
 type serviceOp struct {
@@ -202,8 +204,8 @@ func (e *Emitter) runWorker(
 			case <-t.C:
 			}
 		}
-
-		if err := e.postSpans(ctx, batch); err != nil {
+		_, err :=e.postSpans(ctx, batch); 
+		if err != nil {
 			slog.Warn("post failed", "err", err)
 			jitter := time.Duration(rng.Int63n(int64(backoff)))
 			bt := time.NewTimer(backoff + jitter)
@@ -301,12 +303,12 @@ func statusString(rng *rand.Rand) string {
 	return "error"
 }
 
-func (e *Emitter) postSpans(ctx context.Context, spans []span.Span) error {
+func (e *Emitter) postSpans(ctx context.Context, spans []span.Span) (string, error ){
 	payload := span.IngestRequest{Spans: spans}
 
 	body, err := json.Marshal(payload)
 	if err != nil {
-		return fmt.Errorf("marshal spans: %w", err)
+		return "", fmt.Errorf("marshal spans: %w", err)
 	}
 
 	req, err := http.NewRequestWithContext(
@@ -315,22 +317,29 @@ func (e *Emitter) postSpans(ctx context.Context, spans []span.Span) error {
 		bytes.NewReader(body),
 	)
 	if err != nil {
-		return fmt.Errorf("build request: %w", err)
+		return "",fmt.Errorf("build request: %w", err)
 	}
+
 	req.Header.Set("Content-Type", "application/json")
 
 	resp, err := e.client.Do(req)
 	if err != nil {
-		return fmt.Errorf("post /spans: %w", err)
+		return "", fmt.Errorf("post /spans: %w", err)
 	}
-	defer func() {
-		io.Copy(io.Discard, resp.Body)
-		resp.Body.Close()
-	}()
+	// defer func() {
+	// 	io.Copy(io.Discard, resp.Body)
+	// 	resp.Body.Close()
+	// }()
+	defer resp.Body.Close()
+
+	bodyBytes, err := io.ReadAll(resp.Body)
+	if err != nil {
+		return "", fmt.Errorf("failed to read response body: %w", err)
+	}
 
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		return fmt.Errorf("post /spans: unexpected status %d", resp.StatusCode)
+		return "", fmt.Errorf("post /spans: unexpected status %d", resp.StatusCode)
 	}
 
-	return nil
+	return string(bodyBytes), nil
 }

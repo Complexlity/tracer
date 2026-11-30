@@ -23,24 +23,30 @@ public class TracerController {
     public TracerController(SpanRepository spanRepository) {
         this.spanRepository = spanRepository;
     }
-    
+
     @GetMapping("/health")
     public ResponseEntity<String> getHealth() {
         return ResponseEntity.ok("All good");
     }
-    
+
     // public String getSpans() {
     //     //temp: hit emmitter for sample spans
-        
+
     //     return "Start";
     // }
-    
+    @GetMapping("/spans")
+    public ResponseEntity<List<SpanModel>> getAllSpans(){
+        List<SpanModel> spans = spanRepository.findAll();
+        return ResponseEntity.ok(spans);
+    }
+
     @PostMapping("/spans")
     public ResponseEntity<String> getSpansOnce(@RequestBody SpanRequest spanRequest) {
         if (spanRequest.spans().size() < 1) {
             return ResponseEntity.ok("Span is empty");
         }
         List<Span> userSpans = spanRequest.spans();
+        System.out.println("Span Length   " + userSpans.size());
         List<SpanModel> spansToSave = userSpans.stream()
                 .map(span -> new SpanModel(
                         UUID.fromString(span.traceId()),
@@ -53,12 +59,14 @@ public class TracerController {
                         span.status(),
                         span.tags()))
                 .toList();
-        spanRepository.saveAll(spansToSave);
+                System.out.println("Saving spans to database");
+        // spanRepository.saveAll(spansToSave);
 
-        return ResponseEntity.ok("Spans saved");
+        return ResponseEntity.ok("We might be back");
     }
 
-    public record SpanRequest(List<Span> spans) {}
+    public record SpanRequest(List<Span> spans) {
+    }
 
     public record Span(
             @JsonProperty("trace_id") String traceId,
@@ -69,5 +77,6 @@ public class TracerController {
             @JsonProperty("start_time") long startTime,
             @JsonProperty("end_time") long endTime,
             String status,
-            Map<String, String> tags) {}
+            Map<String, String> tags) {
+    }
 }

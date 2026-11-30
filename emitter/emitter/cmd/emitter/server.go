@@ -27,14 +27,14 @@ func newTriggerHandler(e *emitter.Emitter) http.Handler {
 			return
 		}
 
-		result, str, err := e.EmitOnce(r.Context())
+		result, err := e.EmitOnce(r.Context())
 		if err != nil {
 			slog.Warn("trigger failed", "err", err)
 			http.Error(w, fmt.Sprintf("failed to forward spans: %v", err), http.StatusBadGateway)
 			return
 		}
 
-		slog.Info("trigger sent", "trace_id", result.TraceID, "spans", result.SpanCount, "result", str)
+		slog.Info("trigger sent", "trace_id", result.TraceID, "spans", result.SpanCount)
 		w.Header().Set("Content-Type", "application/json")
 		if err := json.NewEncoder(w).Encode(result); err != nil {
 			slog.Error("write trigger response", "err", err)

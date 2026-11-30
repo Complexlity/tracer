@@ -21,6 +21,7 @@ func TestTriggerEmitsOneTrace(t *testing.T) {
 			t.Errorf("decode spans: %v", err)
 		}
 		w.WriteHeader(http.StatusAccepted)
+		_, _ = w.Write([]byte("Spans saved"))
 	}))
 	defer target.Close()
 
@@ -42,7 +43,9 @@ func TestTriggerEmitsOneTrace(t *testing.T) {
 	if err := json.NewDecoder(recorder.Body).Decode(&result); err != nil {
 		t.Fatalf("decode trigger result: %v", err)
 	}
-	if result.TraceID != received.Spans[0].TraceID || result.SpanCount != len(received.Spans) {
+	if result.TraceID != received.Spans[0].TraceID ||
+		result.SpanCount != len(received.Spans) ||
+		result.Message != "Spans saved" {
 		t.Fatalf("trigger result does not match sent trace: %+v", result)
 	}
 }

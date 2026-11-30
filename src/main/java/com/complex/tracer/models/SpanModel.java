@@ -67,6 +67,19 @@ public class SpanModel {
     public SpanModel() {
     }
 
+    public SpanModel(UUID traceId, UUID spanId, UUID parentSpanId, String service, String operation,
+            long startTime, long endTime, String status, Map<String, String> tags) {
+        this.traceId = traceId;
+        this.spanId = spanId;
+        this.parentSpanId = parentSpanId;
+        this.service = service;
+        this.operation = operation;
+        this.startTime = startTime;
+        this.endTime = endTime;
+        this.status = status;
+        setTags(tags);
+    }
+
     public UUID getTraceId() {
         return traceId;
     }

@@ -21,7 +21,7 @@ public class TraceEvictionService {
     private static final Logger log = LoggerFactory.getLogger(TraceEvictionService.class);
 
     private static final int EVICT_BATCH_SIZE = 1_000;
-    private static final int EVICT_WINDOW_MINUTES = 30;
+    private static final int EVICT_WINDOW_MINUTES = 1;
     private static final int FIXED_DELAY_MS = 1_000;
 
     private static final long EVICTION_WINDOW_NANOS = Duration.ofMinutes(EVICT_WINDOW_MINUTES).toNanos();
@@ -43,6 +43,7 @@ public class TraceEvictionService {
     @Scheduled(fixedDelay = FIXED_DELAY_MS)
     @Transactional
     public void evict() {
+        System.out.println("I'm running evict now");
         Instant now = Instant.now();
         long cutoffNanos = now.getEpochSecond() * 1_000_000_000L + now.getNano() - EVICTION_WINDOW_NANOS;
 
@@ -56,6 +57,7 @@ public class TraceEvictionService {
         //TEMP: used for developement
         for (UUID id : ids) {
             List<Map<String, Object>> spans = jdbcTemplate.queryForList(SELECT_SPANS_FOR_TRACE_SQL, id);
+            System.out.printf("Evicting trace %s with %d spans: %s%n", id, spans.size(), spans);
             log.info("Evicting trace {} with {} spans: {}", id, spans.size(), spans);
         }
 

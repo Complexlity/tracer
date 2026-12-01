@@ -1,5 +1,6 @@
 package com.complex.tracer.repository;
 
+import java.util.List;
 import java.util.UUID;
 
 import org.springframework.data.jpa.repository.JpaRepository;
@@ -16,6 +17,27 @@ public interface TraceRepository extends JpaRepository<TraceModel, UUID> {
     @Modifying
     @Query(value = "TRUNCATE TABLE traces CASCADE", nativeQuery = true)
     void truncateTraces();
+
+    /**
+     * Selects up to {@code limit} expired trace ids in a stable order.
+     * {@code FOR UPDATE SKIP LOCKED} locks the selected rows and skips any row
+     * that ingestion is currently upserting, so eviction never waits on writers.
+     */
+    @Query(value = """
+            SELECT trace_id FROM traces
+            WHERE start_time < :cutoff
+            ORDER BY trace_id
+            LIMIT :limit
+            FOR UPDATE SKIP LOCKED
+            """, nativeQuery = true)
+    List<UUID> findExpiredTraceIds(@Param("cutoff") long cutoff, @Param("limit") int limit);
+
+    @Modifying
+    @Query(value = """
+            DELETE FROM traces
+            WHERE trace_id IN :ids
+            """, nativeQuery = true)
+    void deleteTraces(@Param("ids") List<UUID> ids);
 
     @Modifying
     @Query(value = """

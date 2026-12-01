@@ -3,8 +3,12 @@ package com.complex.tracer.service;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -14,20 +18,29 @@ import com.complex.tracer.repository.TraceRepository;
 @Service
 public class TraceEvictionService {
 
-    private static final int EVICT_BATCH_SIZE = 1_000;
-    private static final int EVICT_WINDOW_MINITES = 30;
-    private static final int FIXED_DELAY = 30;
-    
+    private static final Logger log = LoggerFactory.getLogger(TraceEvictionService.class);
 
-    private static final long EVICTION_WINDOW_NANOS = Duration.ofMinutes(EVICT_WINDOW_MINITES).toNanos();
+    private static final int EVICT_BATCH_SIZE = 1_000;
+    private static final int EVICT_WINDOW_MINUTES = 30;
+    private static final int FIXED_DELAY_MS = 1_000;
+
+    private static final long EVICTION_WINDOW_NANOS = Duration.ofMinutes(EVICT_WINDOW_MINUTES).toNanos();
+
+    private static final String SELECT_SPANS_FOR_TRACE_SQL = """
+            SELECT span_id, parent_span_id, service, operation, start_time, end_time, status, tags
+            FROM spans
+            WHERE trace_id = ?
+            """;
 
     private final TraceRepository traceRepository;
+    private final JdbcTemplate jdbcTemplate;
 
-    public TraceEvictionService(TraceRepository traceRepository) {
+    public TraceEvictionService(TraceRepository traceRepository, JdbcTemplate jdbcTemplate) {
         this.traceRepository = traceRepository;
+        this.jdbcTemplate = jdbcTemplate;
     }
 
-    @Scheduled(fixedDelay = FIXED_DELAY)
+    @Scheduled(fixedDelay = FIXED_DELAY_MS)
     @Transactional
     public void evict() {
         Instant now = Instant.now();
@@ -39,7 +52,14 @@ public class TraceEvictionService {
             return;
         }
 
-        
+        // log what is being evicted before the cascading delete removes it
+        //TEMP: used for developement
+        for (UUID id : ids) {
+            List<Map<String, Object>> spans = jdbcTemplate.queryForList(SELECT_SPANS_FOR_TRACE_SQL, id);
+            log.info("Evicting trace {} with {} spans: {}", id, spans.size(), spans);
+        }
+
+        // cascades to spans via ON DELETE CASCADE
         traceRepository.deleteTraces(ids);
     }
 }

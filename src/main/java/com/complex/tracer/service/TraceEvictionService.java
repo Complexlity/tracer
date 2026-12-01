@@ -8,6 +8,7 @@ import java.util.UUID;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
@@ -21,10 +22,10 @@ public class TraceEvictionService {
     private static final Logger log = LoggerFactory.getLogger(TraceEvictionService.class);
 
     private static final int EVICT_BATCH_SIZE = 1_000;
-    private static final int EVICT_WINDOW_MINUTES = 1;
     private static final int FIXED_DELAY_MS = 1_000;
 
-    private static final long EVICTION_WINDOW_NANOS = Duration.ofMinutes(EVICT_WINDOW_MINUTES).toNanos();
+    private final int evictionWindowMinutes;
+    private final long evictionWindowNanos;
 
     private static final String SELECT_SPANS_FOR_TRACE_SQL = """
             SELECT span_id, parent_span_id, service, operation, start_time, end_time, status, tags
@@ -35,9 +36,16 @@ public class TraceEvictionService {
     private final TraceRepository traceRepository;
     private final JdbcTemplate jdbcTemplate;
 
-    public TraceEvictionService(TraceRepository traceRepository, JdbcTemplate jdbcTemplate) {
+    public TraceEvictionService(TraceRepository traceRepository, JdbcTemplate jdbcTemplate,
+            @Value("${eviction.window.minutes:1}") int evictionWindowMinutes) {
         this.traceRepository = traceRepository;
         this.jdbcTemplate = jdbcTemplate;
+        this.evictionWindowMinutes = evictionWindowMinutes;
+        this.evictionWindowNanos = Duration.ofMinutes(evictionWindowMinutes).toNanos();
+    }
+
+    public long getEvictionWindowNanos() {
+        return evictionWindowNanos;
     }
 
     @Scheduled(fixedDelay = FIXED_DELAY_MS)
@@ -45,7 +53,7 @@ public class TraceEvictionService {
     public void evict() {
         System.out.println("I'm running evict now");
         Instant now = Instant.now();
-        long cutoffNanos = now.getEpochSecond() * 1_000_000_000L + now.getNano() - EVICTION_WINDOW_NANOS;
+        long cutoffNanos = now.getEpochSecond() * 1_000_000_000L + now.getNano() - evictionWindowNanos;
 
         // lock in a stable order and skip rows ingest is holding
         List<UUID> ids = traceRepository.findExpiredTraceIds(cutoffNanos, EVICT_BATCH_SIZE);

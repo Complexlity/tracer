@@ -32,6 +32,7 @@ public interface TraceRepository extends JpaRepository<TraceModel, UUID> {
             """, nativeQuery = true)
     List<UUID> findExpiredTraceIds(@Param("cutoff") long cutoff, @Param("limit") int limit);
 
+    //cascades delete to spans see @schema.sql
     @Modifying
     @Query(value = """
             DELETE FROM traces

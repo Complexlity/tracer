@@ -5,6 +5,7 @@ import java.util.Map;
 import java.util.UUID;
 
 import org.springframework.http.ResponseEntity;
+import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
@@ -35,13 +36,15 @@ public class TracerController {
     //     return "Start";
     // }
     @GetMapping("/spans")
-    public ResponseEntity<List<SpanModel>> getAllSpans(){
+    public ResponseEntity<Map<String, Object>> getAllSpans(){
         List<SpanModel> spans = spanRepository.findAll();
-        return ResponseEntity.ok(spans);
+        return ResponseEntity.ok(Map.of("length", spans.size(),  "spans", spans ));
     }
 
     @PostMapping("/spans")
+    @Transactional
     public ResponseEntity<String> getSpansOnce(@RequestBody SpanRequest spanRequest) {
+        spanRepository.clearIngestedData(); // TEMP: remove after testing.
         if (spanRequest.spans().size() < 1) {
             return ResponseEntity.ok("Span is empty");
         }
@@ -59,8 +62,8 @@ public class TracerController {
                         span.status(),
                         span.tags()))
                 .toList();
-                System.out.println("Saving spans to database");
-        // spanRepository.saveAll(spansToSave);
+        System.out.println("Inserting into database...." + spansToSave.size());
+        spanRepository.ingestSpans(spansToSave);
 
         return ResponseEntity.ok("We might be back");
     }

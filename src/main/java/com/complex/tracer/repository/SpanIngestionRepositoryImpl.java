@@ -21,13 +21,6 @@ public class SpanIngestionRepositoryImpl implements SpanIngestionRepository {
 
     private static final int INSERT_CHUNK_SIZE = 1_000;
 
-    private static final String UPSERT_TRACE_SQL = """
-            INSERT INTO traces (trace_id, start_time, end_time)
-            VALUES (?, ?, ?)
-            ON CONFLICT (trace_id)
-            DO UPDATE SET trace_id = EXCLUDED.trace_id
-            """;
-
     private static final String UPDATE_TRACE_SUMMARY_SQL = """
             UPDATE traces SET
                 span_count = span_count + ?,
@@ -39,17 +32,20 @@ public class SpanIngestionRepositoryImpl implements SpanIngestionRepository {
             """;
 
     private final JdbcTemplate jdbcTemplate;
+    private final TraceRepository traceRepository;
     private final ObjectMapper objectMapper;
 
-    public SpanIngestionRepositoryImpl(JdbcTemplate jdbcTemplate, ObjectMapper objectMapper) {
+    public SpanIngestionRepositoryImpl(JdbcTemplate jdbcTemplate, TraceRepository traceRepository,
+            ObjectMapper objectMapper) {
         this.jdbcTemplate = jdbcTemplate;
+        this.traceRepository = traceRepository;
         this.objectMapper = objectMapper;
     }
 
     @Override
     @Transactional
     public void clearIngestedData() {
-        jdbcTemplate.execute("TRUNCATE TABLE traces CASCADE");
+        traceRepository.truncateTraces();
     }
 
     @Override
@@ -59,34 +55,33 @@ public class SpanIngestionRepositoryImpl implements SpanIngestionRepository {
             return;
         }
 
-        // creates a map {tracedId -> [...spans]}
+        // creates a map {traceId -> [...spans]}
         Map<UUID, List<SpanModel>> spansByTrace = new TreeMap<>();
         for (SpanModel span : spans) {
             spansByTrace.computeIfAbsent(span.getTraceId(), ignored -> new ArrayList<>()).add(span);
         }
 
-        //get the min start and max end from all the spans 
+        // upsert trace rows (insert or refresh start/end time)
         for (Map.Entry<UUID, List<SpanModel>> entry : spansByTrace.entrySet()) {
-            long minStart = entry.getValue().stream().mapToLong(SpanModel::getStartTime).min().orElseThrow();
-            long maxEnd = entry.getValue().stream().mapToLong(SpanModel::getEndTime).max().orElseThrow();
-            jdbcTemplate.update(UPSERT_TRACE_SQL, entry.getKey(), minStart, maxEnd);
+            List<SpanModel> traceSpans = entry.getValue();
+            long minStart = traceSpans.stream().mapToLong(SpanModel::getStartTime).min().orElseThrow();
+            long maxEnd = traceSpans.stream().mapToLong(SpanModel::getEndTime).max().orElseThrow();
+            traceRepository.upsertTrace(entry.getKey(), minStart, maxEnd);
         }
 
+        // chunked insert of spans via JdbcTemplate
         List<InsertedSpan> insertedSpans = new ArrayList<>();
-        // Chunk the insertion of the spans. We insert by spans not by traceId. We could insert by traceid too like.
-        //loop trhough spansByTrace and chunk then insert that way. That also works
         for (int start = 0; start < spans.size(); start += INSERT_CHUNK_SIZE) {
             int end = Math.min(start + INSERT_CHUNK_SIZE, spans.size());
             insertedSpans.addAll(insertSpanChunk(spans.subList(start, end)));
         }
 
         Map<UUID, List<InsertedSpan>> insertedByTrace = new TreeMap<>();
-        //Get the insertted by traceId. Different from the first time because this is for only the list of inserted.
         for (InsertedSpan span : insertedSpans) {
             insertedByTrace.computeIfAbsent(span.traceId(), ignored -> new ArrayList<>()).add(span);
         }
 
-        //from the inserted map by traceId `{tracedId: [...inserttedspans]}`, get more info needed for the traceId.
+        // update trace summary from the inserted spans
         for (Map.Entry<UUID, List<InsertedSpan>> entry : insertedByTrace.entrySet()) {
             List<InsertedSpan> traceSpans = entry.getValue();
             int spanCount = traceSpans.size();
@@ -99,15 +94,7 @@ public class SpanIngestionRepositoryImpl implements SpanIngestionRepository {
                     .findFirst()
                     .orElse(null);
 
-            //update the table with the full traceId info
-            jdbcTemplate.update(
-                    UPDATE_TRACE_SUMMARY_SQL,
-                    spanCount,
-                    hasError,
-                    minStart,
-                    maxEnd,
-                    rootService,
-                    entry.getKey());
+            traceRepository.updateTraceSummary(entry.getKey(), spanCount, hasError, minStart, maxEnd, rootService);
         }
     }
 
@@ -125,6 +112,7 @@ public class SpanIngestionRepositoryImpl implements SpanIngestionRepository {
                 RETURNING trace_id, parent_span_id, service, start_time, end_time, status
                 """.formatted(values);
 
+        //used to improve batching the save rather tahn one by one save which saveAll() or EntityManager.merge() does. 
         return jdbcTemplate.query(connection -> {
             PreparedStatement statement = connection.prepareStatement(sql);
             int index = 1;

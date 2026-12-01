@@ -31,7 +31,7 @@ build/
 
 ### VS Code ###
 .vscode/
-*Tests.*
+# *Tests.*
 
 # Eviction log file
 evict.log

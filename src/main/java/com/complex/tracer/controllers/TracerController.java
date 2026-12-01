@@ -30,11 +30,7 @@ public class TracerController {
         return ResponseEntity.ok("All good");
     }
 
-    // public String getSpans() {
-    //     //temp: hit emmitter for sample spans
-
-    //     return "Start";
-    // }
+   
     @GetMapping("/spans")
     public ResponseEntity<Map<String, Object>> getAllSpans(){
         List<SpanModel> spans = spanRepository.findAll();

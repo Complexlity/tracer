@@ -1,5 +1,7 @@
 package com.complex.tracer.controllers;
 
+import java.time.Duration;
+import java.time.Instant;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -46,7 +48,22 @@ public class TracerController {
         }
         List<Span> userSpans = spanRequest.spans();
         System.out.println("Span Length   " + userSpans.size());
+        int EVICTION_WINDOW_IN_MINUTES = 30;
+        Instant cutOffInMinutes = Instant.now().minus(Duration.ofMinutes(EVICTION_WINDOW_IN_MINUTES));
+        //Cutoff needs to be in nanoseconds to have the same units
+        long cutOffInNanos = cutOffInMinutes.getEpochSecond() * 1_000_000_000L + cutOffInMinutes.getNano(); 
         List<SpanModel> spansToSave = userSpans.stream()
+                .filter(span -> {
+                    boolean isValid = span.startTime() >= cutOffInNanos;
+                    System.out.println("Span endtime " + span.startTime());
+                    System.out.println("Cut Off " + cutOffInNanos);
+                    double diffInSeconds = (span.startTime() - cutOffInNanos) / 1_000_000_000.0;
+System.out.println("Difference in seconds: " + diffInSeconds);
+
+                    System.out.println("is valid " + isValid);
+
+                    return isValid; 
+    })
                 .map(span -> new SpanModel(
                         UUID.fromString(span.traceId()),
                         UUID.fromString(span.spanId()),

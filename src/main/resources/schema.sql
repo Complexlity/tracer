@@ -3,6 +3,7 @@ CREATE TABLE IF NOT EXISTS traces (
     start_time BIGINT NOT NULL,
     end_time BIGINT NOT NULL,
     root_service TEXT,
+    root_operation TEXT,
     span_count INT NOT NULL DEFAULT 0,
     has_error BOOLEAN NOT NULL DEFAULT FALSE
 );

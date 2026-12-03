@@ -24,6 +24,9 @@ public class TraceModel {
     @Column(name = "root_service")
     private String rootService;
 
+    @Column(name = "root_operation")
+    private String rootOperation;
+
     @Column(name = "span_count", nullable = false)
     private int spanCount;
 
@@ -34,11 +37,12 @@ public class TraceModel {
     }
 
     public TraceModel(UUID traceId, long startTime, long endTime, String rootService,
-            int spanCount, boolean hasError) {
+            String rootOperation, int spanCount, boolean hasError) {
         this.traceId = traceId;
         this.startTime = startTime;
         this.endTime = endTime;
         this.rootService = rootService;
+        this.rootOperation = rootOperation;
         this.spanCount = spanCount;
         this.hasError = hasError;
     }
@@ -73,6 +77,14 @@ public class TraceModel {
 
     public void setRootService(String rootService) {
         this.rootService = rootService;
+    }
+
+    public String getRootOperation() {
+        return rootOperation;
+    }
+
+    public void setRootOperation(String rootOperation) {
+        this.rootOperation = rootOperation;
     }
 
     public int getSpanCount() {

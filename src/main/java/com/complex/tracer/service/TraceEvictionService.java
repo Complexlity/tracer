@@ -26,7 +26,7 @@ public class TraceEvictionService {
 
     private final long evictionWindowNanos;
 
-    private volatile boolean evictionEnabled = true;
+    private volatile boolean evictionEnabled = false;
 
     private static final String SELECT_SPANS_FOR_TRACE_SQL = """
             SELECT span_id, parent_span_id, service, operation, start_time, end_time, status, tags

@@ -57,10 +57,34 @@ public interface TraceRepository extends JpaRepository<TraceModel, UUID> {
                 has_error = has_error OR :hasError,
                 start_time = LEAST(start_time, :minStart),
                 end_time = GREATEST(end_time, :maxEnd),
-                root_service = COALESCE(root_service, :rootService)
+                root_service = COALESCE(root_service, :rootService),
+                root_operation = COALESCE(root_operation, :rootOperation)
             WHERE trace_id = :traceId
             """, nativeQuery = true)
     void updateTraceSummary(@Param("traceId") UUID traceId, @Param("spanCount") int spanCount,
             @Param("hasError") boolean hasError, @Param("minStart") long minStart,
-            @Param("maxEnd") long maxEnd, @Param("rootService") String rootService);
+            @Param("maxEnd") long maxEnd, @Param("rootService") String rootService,
+            @Param("rootOperation") String rootOperation);
+
+    /**
+     * Returns the page of traces inside the rolling window, newest first.
+     */
+    @Query(value = """
+            SELECT trace_id, root_service, root_operation, span_count, start_time, end_time, has_error
+            FROM traces
+            WHERE start_time >= :cutoff
+            ORDER BY start_time DESC, trace_id
+            LIMIT :limit OFFSET :offset
+            """, nativeQuery = true)
+    List<TraceModel> findTracesInWindow(@Param("cutoff") long cutoff, @Param("limit") int limit,
+            @Param("offset") int offset);
+
+    /**
+     * Total number of traces in the window
+     */
+    @Query(value = """
+            SELECT count(*) FROM traces
+            WHERE start_time >= :cutoff
+            """, nativeQuery = true)
+    int countTracesInWindow(@Param("cutoff") long cutoff);
 }

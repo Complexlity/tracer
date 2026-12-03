@@ -23,7 +23,7 @@ type Config struct {
 	TargetURL      string
 	Workers        int
 	Duration       time.Duration
-	WindowMinutes  int
+	WindowSeconds  int
 	OutOfOrderProb float64 // probability [0,1) of shuffling spans within a batch
 	BatchSize      int
 	Verify         bool

@@ -50,8 +50,8 @@ public class TracesController {
 
 
     
-    @Value("${eviction.window.minutes:1}")
-    private int windowMinutes;
+    @Value("${eviction.window.seconds:60}")
+    private int windowSeconds;
 
     public TracesController(TraceRepository traceRepository, SpanRepository spanRepository) {
         this.traceRepository = traceRepository;
@@ -70,7 +70,7 @@ public class TracesController {
             @RequestParam(defaultValue = "0") int offset) {
         Instant now = Instant.now();
         long cutoffNanos = now.getEpochSecond() * 1_000_000_000L + now.getNano()
-                - Duration.ofMinutes(windowMinutes).toNanos();
+                - Duration.ofSeconds(windowSeconds).toNanos();
 
         // rows: the current page, total: count before pagination
         List<TraceModel> rows = traceRepository.findTracesInWindow(cutoffNanos, limit, offset);

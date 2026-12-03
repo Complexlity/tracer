@@ -49,10 +49,10 @@ public class TracerController {
         }
         List<Span> userSpans = spanRequest.spans();
         System.out.println("Span Length   " + userSpans.size());
-        int EVICTION_WINDOW_IN_MINUTES = 30;
-        Instant cutOffInMinutes = Instant.now().minus(Duration.ofMinutes(EVICTION_WINDOW_IN_MINUTES));
+        int EVICTION_WINDOW_IN_SECONDS = 30;
+        Instant cutOffInSeconds = Instant.now().minus(Duration.ofSeconds(EVICTION_WINDOW_IN_SECONDS));
         //Cutoff needs to be in nanoseconds to have the same units
-        long cutOffInNanos = cutOffInMinutes.getEpochSecond() * 1_000_000_000L + cutOffInMinutes.getNano(); 
+        long cutOffInNanos = cutOffInSeconds.getEpochSecond() * 1_000_000_000L + cutOffInSeconds.getNano(); 
         List<SpanModel> spansToSave = userSpans.stream()
                 .filter(span -> {
                     boolean isValid = span.startTime() >= cutOffInNanos;

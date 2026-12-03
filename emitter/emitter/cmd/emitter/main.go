@@ -30,8 +30,8 @@ func run() error {
 	duration := flag.Duration("duration", envDuration("DURATION", 60*time.Second),
 		"Total run duration, e.g. 60s, 5m (env: DURATION)")
 
-	window := flag.Int("window", envInt("WINDOW_MINUTES", 30),
-		"Rolling-window size in minutes, must match the API config (env: WINDOW_MINUTES)")
+	window := flag.Int("window", envInt("WINDOW_SECONDS", 30),
+		"Rolling-window size in seconds, must match the API config (env: WINDOW_SECONDS)")
 
 	disorder := flag.Float64("disorder", envFloat("OUT_OF_ORDER_PROB", 0.3),
 		"Probability [0,1) of shuffling spans within a batch (env: OUT_OF_ORDER_PROB)")
@@ -60,7 +60,7 @@ func run() error {
 		"workers", *workers,
 		"rate_per_worker", *rate,
 		"duration", *duration,
-		"window_min", *window,
+		"window_sec", *window,
 		"disorder", *disorder,
 		"batch", *batch,
 		"verify", *verify,
@@ -70,7 +70,7 @@ func run() error {
 		TargetURL:      *target,
 		Workers:        *workers,
 		Duration:       *duration,
-		WindowMinutes:  *window,
+		WindowSeconds:  *window,
 		OutOfOrderProb: *disorder,
 		BatchSize:      *batch,
 		Verify:         *verify,

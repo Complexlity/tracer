@@ -49,7 +49,7 @@ flowchart LR
 
 ### 1. Rolling window
 
-The server reads a `WINDOW_MINUTES` environment variable (default `30`). Spans outside the window are discarded on ingest. Data that ages out must be evicted continuously in the background, not only when the next ingest request arrives.
+The server reads a `WINDOW_SECONDS` environment variable (default `30`). Spans outside the window are discarded on ingest. Data that ages out must be evicted continuously in the background, not only when the next ingest request arrives.
 
 ### 2. Concurrent writes
 
@@ -105,7 +105,7 @@ Configure via `.env` or CLI flags:
 | `TARGET_URL` | `-target` | `http://localhost:8080` | Base URL of your API |
 | `WORKERS` | `-workers` | `20` | Concurrent goroutines |
 | `DURATION` | `-duration` | `60s` | How long the emitter runs |
-| `WINDOW_MINUTES` | `-window` | `30` | Rolling window, must match your server |
+| `WINDOW_SECONDS` | `-window` | `30` | Rolling window, must match your server |
 | `OUT_OF_ORDER_PROB` | `-disorder` | `0.3` | Probability a batch is out of order |
 | `BATCH_SIZE` | `-batch` | `10` | Max spans per request |
 | `RATE_PER_WORKER` | `-rate` | `5` | Average requests/second per worker |

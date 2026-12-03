@@ -38,18 +38,10 @@ public class TraceEvictionService {
     private final JdbcTemplate jdbcTemplate;
 
     public TraceEvictionService(TraceRepository traceRepository, JdbcTemplate jdbcTemplate,
-            @Value("${eviction.window.seconds:0}") int evictionWindowSeconds,
-            @Value("${eviction.window.minutes:1}") int evictionWindowMinutes) {
+            @Value("${eviction.window.seconds:60}") int evictionWindowSeconds) {
         this.traceRepository = traceRepository;
         this.jdbcTemplate = jdbcTemplate;
-        // seconds takes precedence when set; otherwise fall back to minutes
-        long windowNanos;
-        if (evictionWindowSeconds > 0) {
-            windowNanos = Duration.ofSeconds(evictionWindowSeconds).toNanos();
-        } else {
-            windowNanos = Duration.ofMinutes(evictionWindowMinutes).toNanos();
-        }
-        this.evictionWindowNanos = windowNanos;
+        this.evictionWindowNanos = Duration.ofSeconds(evictionWindowSeconds).toNanos();
     }
 
     public long getEvictionWindowNanos() {

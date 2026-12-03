@@ -15,17 +15,17 @@ import (
 // Verifier cross-checks what the emitter sent against what the API returned.
 type Verifier struct {
 	targetURL     string
-	windowMinutes int
+	windowSeconds int
 	sent          map[string]emitter.SentRecord
 	client        *http.Client
 }
 
 // New creates a Verifier that will query targetURL and compare results against sent.
-// windowMinutes must match the API's rolling-window configuration.
-func New(targetURL string, windowMinutes int, sent map[string]emitter.SentRecord) *Verifier {
+// windowSeconds must match the API's rolling-window configuration.
+func New(targetURL string, windowSeconds int, sent map[string]emitter.SentRecord) *Verifier {
 	return &Verifier{
 		targetURL:     targetURL,
-		windowMinutes: windowMinutes,
+		windowSeconds: windowSeconds,
 		sent:          sent,
 		client:        &http.Client{Timeout: 30 * time.Second},
 	}
@@ -36,7 +36,7 @@ func New(targetURL string, windowMinutes int, sent map[string]emitter.SentRecord
 func (v *Verifier) Run() error {
 	slog.Info("verifier starting")
 
-	cutoff := time.Now().Add(-time.Duration(v.windowMinutes) * time.Minute)
+	cutoff := time.Now().Add(-time.Duration(v.windowSeconds) * time.Second)
 	var expected []string
 	for id, rec := range v.sent {
 		if rec.SentAt.After(cutoff) {

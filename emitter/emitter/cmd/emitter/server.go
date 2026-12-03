@@ -40,6 +40,47 @@ func newTriggerHandler(e *emitter.Emitter) http.Handler {
 			slog.Error("write trigger response", "err", err)
 		}
 	})
+	mux.HandleFunc("/start", func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodPost {
+			w.Header().Set("Allow", http.MethodPost)
+			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+			return
+		}
+		if err := e.Start(context.Background()); err != nil {
+			slog.Warn("start failed", "err", err)
+			http.Error(w, fmt.Sprintf("failed to start emitter: %v", err), http.StatusBadRequest)
+			return
+		}
+		slog.Info("emitter started")
+		w.Header().Set("Content-Type", "application/json")
+		if err := json.NewEncoder(w).Encode(map[string]string{"status": "started"}); err != nil {
+			slog.Error("write start response", "err", err)
+		}
+	})
+	mux.HandleFunc("/stop", func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodPost {
+			w.Header().Set("Allow", http.MethodPost)
+			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+			return
+		}
+		e.Stop()
+		slog.Info("emitter stopped")
+		w.Header().Set("Content-Type", "application/json")
+		if err := json.NewEncoder(w).Encode(map[string]string{"status": "stopped"}); err != nil {
+			slog.Error("write stop response", "err", err)
+		}
+	})
+	mux.HandleFunc("/status", func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodGet {
+			w.Header().Set("Allow", http.MethodGet)
+			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		if err := json.NewEncoder(w).Encode(map[string]bool{"running": e.IsRunning()}); err != nil {
+			slog.Error("write status response", "err", err)
+		}
+	})
 	return mux
 }
 

@@ -48,6 +48,9 @@ type Emitter struct {
 	sent   map[string]SentRecord // trace_id -> record; guarded by mu
 	mu     sync.Mutex
 	client *http.Client
+
+	// lifecycle for HTTP-controlled start/stop
+	cancel context.CancelFunc
 }
 
 // New constructs an Emitter with the given configuration.
@@ -63,6 +66,46 @@ func New(cfg Config) *Emitter {
 			},
 		},
 	}
+}
+
+// Start begins emitting spans indefinitely using the given base context.
+// It returns immediately; workers run in the background until Stop is called
+// or the base context is cancelled.
+func (e *Emitter) Start(baseCtx context.Context) error {
+	e.mu.Lock()
+	if e.cancel != nil {
+		e.mu.Unlock()
+		return fmt.Errorf("emitter already running")
+	}
+	ctx, cancel := context.WithCancel(baseCtx)
+	e.cancel = cancel
+	e.mu.Unlock()
+
+	for i := range e.cfg.Workers {
+		go func(workerID int) {
+			rng := rand.New(rand.NewSource(time.Now().UnixNano() + int64(workerID)))
+			var dummySpans, dummyTraces atomic.Int64
+			e.runWorker(ctx, rng, &dummySpans, &dummyTraces)
+		}(i)
+	}
+	return nil
+}
+
+// Stop halts emission. It is safe to call when not running.
+func (e *Emitter) Stop() {
+	e.mu.Lock()
+	if e.cancel != nil {
+		e.cancel()
+		e.cancel = nil
+	}
+	e.mu.Unlock()
+}
+
+// IsRunning returns true if the emitter is currently emitting spans.
+func (e *Emitter) IsRunning() bool {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	return e.cancel != nil
 }
 
 // Sent returns a snapshot copy safe to read after Run returns.

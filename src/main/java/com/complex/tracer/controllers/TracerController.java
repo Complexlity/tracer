@@ -41,7 +41,7 @@ public class TracerController {
 
     @PostMapping("/spans")
     @Transactional
-    public ResponseEntity<String> getSpansOnce(@RequestBody SpanRequest spanRequest) {
+    public ResponseEntity<String> postSpans(@RequestBody SpanRequest spanRequest) {
         
         // spanRepository.clearIngestedData(); // TEMP: remove after testing.
         if (spanRequest.spans().size() < 1) {

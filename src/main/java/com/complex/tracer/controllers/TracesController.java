@@ -43,11 +43,13 @@ import com.fasterxml.jackson.annotation.JsonProperty;
 @RestController
 public class TracesController {
 
-    private static final int DEFAULT_LIMIT = 1000;
+    private static final String DEFAULT_LIMIT = "1000";
 
     private final TraceRepository traceRepository;
     private final SpanRepository spanRepository;
 
+
+    
     @Value("${eviction.window.minutes:1}")
     private int windowMinutes;
 
@@ -64,7 +66,7 @@ public class TracesController {
      */
     @GetMapping
     public ResponseEntity<TracesResponse> listTraces(
-            @RequestParam(defaultValue = "1000") int limit,
+            @RequestParam(defaultValue = DEFAULT_LIMIT) int limit,
             @RequestParam(defaultValue = "0") int offset) {
         Instant now = Instant.now();
         long cutoffNanos = now.getEpochSecond() * 1_000_000_000L + now.getNano()
@@ -81,8 +83,25 @@ public class TracesController {
     }
 
     /**
-     
+     * List ALL traces (no rolling window filter).
+     *
+     * @param limit  max number of traces to return (default 1000)
+     * @param offset number of traces to skip (default 0)
      */
+    @GetMapping("/all")
+    public ResponseEntity<TracesResponse> getAllTraces(
+            @RequestParam(defaultValue = DEFAULT_LIMIT) int limit,
+            @RequestParam(defaultValue = "0") int offset) {
+        // rows: the current page, total: count of ALL traces before pagination
+        List<TraceModel> rows = traceRepository.findAllTraces(limit, offset);
+        int total = traceRepository.countAllTraces();
+
+        List<TraceSummary> traces = rows.stream()
+                .map(this::toSummary)
+                .toList();
+        return ResponseEntity.ok(new TracesResponse(traces, total));
+    }
+
     @GetMapping("/{traceId}")
     public ResponseEntity<TraceSpansResponse> getTrace(@PathVariable UUID traceId) {
         List<SpanModel> spans = spanRepository.findByTraceId(traceId);
@@ -90,6 +109,8 @@ public class TracesController {
             return ResponseEntity.notFound().build();
         }
 
+
+       
         List<SpanModel> ordered = buildTraceTree(spans);
         List<SpanResponse> spanResponses = ordered.stream()
                 .map(this::toSpanResponse)

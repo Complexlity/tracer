@@ -24,8 +24,9 @@ public class TraceEvictionService {
     private static final int EVICT_BATCH_SIZE = 1_000;
     private static final int FIXED_DELAY_MS = 1_000;
 
-    private final int evictionWindowMinutes;
     private final long evictionWindowNanos;
+
+    private volatile boolean evictionEnabled = true;
 
     private static final String SELECT_SPANS_FOR_TRACE_SQL = """
             SELECT span_id, parent_span_id, service, operation, start_time, end_time, status, tags
@@ -37,20 +38,39 @@ public class TraceEvictionService {
     private final JdbcTemplate jdbcTemplate;
 
     public TraceEvictionService(TraceRepository traceRepository, JdbcTemplate jdbcTemplate,
+            @Value("${eviction.window.seconds:0}") int evictionWindowSeconds,
             @Value("${eviction.window.minutes:1}") int evictionWindowMinutes) {
         this.traceRepository = traceRepository;
         this.jdbcTemplate = jdbcTemplate;
-        this.evictionWindowMinutes = evictionWindowMinutes;
-        this.evictionWindowNanos = Duration.ofMinutes(evictionWindowMinutes).toNanos();
+        // seconds takes precedence when set; otherwise fall back to minutes
+        long windowNanos;
+        if (evictionWindowSeconds > 0) {
+            windowNanos = Duration.ofSeconds(evictionWindowSeconds).toNanos();
+        } else {
+            windowNanos = Duration.ofMinutes(evictionWindowMinutes).toNanos();
+        }
+        this.evictionWindowNanos = windowNanos;
     }
 
     public long getEvictionWindowNanos() {
         return evictionWindowNanos;
     }
 
+    public boolean isEvictionEnabled() {
+        return evictionEnabled;
+    }
+
+    public void setEvictionEnabled(boolean enabled) {
+        this.evictionEnabled = enabled;
+        log.info("Eviction {}", enabled ? "enabled" : "disabled");
+    }
+
     @Scheduled(fixedDelay = FIXED_DELAY_MS)
     @Transactional
     public void evict() {
+        if (!evictionEnabled) {
+            return;
+        }
         System.out.println("I'm running evict now");
         Instant now = Instant.now();
         long cutoffNanos = now.getEpochSecond() * 1_000_000_000L + now.getNano() - evictionWindowNanos;

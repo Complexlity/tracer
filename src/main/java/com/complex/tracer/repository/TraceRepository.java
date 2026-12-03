@@ -87,4 +87,23 @@ public interface TraceRepository extends JpaRepository<TraceModel, UUID> {
             WHERE start_time >= :cutoff
             """, nativeQuery = true)
     int countTracesInWindow(@Param("cutoff") long cutoff);
+
+    /**
+     * Returns a page of ALL traces (no rolling window filter), newest first.
+     */
+    @Query(value = """
+            SELECT trace_id, root_service, root_operation, span_count, start_time, end_time, has_error
+            FROM traces
+            ORDER BY start_time DESC, trace_id
+            LIMIT :limit OFFSET :offset
+            """, nativeQuery = true)
+    List<TraceModel> findAllTraces(@Param("limit") int limit, @Param("offset") int offset);
+
+    /**
+     * Total number of ALL traces (no rolling window filter).
+     */
+    @Query(value = """
+            SELECT count(*) FROM traces
+            """, nativeQuery = true)
+    int countAllTraces();
 }

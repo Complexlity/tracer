@@ -93,12 +93,18 @@ public class SpanIngestionRepositoryImpl implements SpanIngestionRepository {
                     .map(InsertedSpan::service)
                     .findFirst()
                     .orElse(null);
+            String rootOperation = traceSpans.stream()
+                    .filter(span -> span.parentSpanId() == null)
+                    .map(InsertedSpan::operation)
+                    .findFirst()
+                    .orElse(null);
 
-            traceRepository.updateTraceSummary(entry.getKey(), spanCount, hasError, minStart, maxEnd, rootService);
+            traceRepository.updateTraceSummary(entry.getKey(), spanCount, hasError, minStart, maxEnd, rootService,
+                    rootOperation);
         }
     }
 
-    private List<InsertedSpan> insertSpanChunk(List<SpanModel> spans) {
+    private List<InsertedSpan> insertSpanChunk(List<SpanModel> spans) {   
         String values = String.join(", ", Collections.nCopies(
                 spans.size(),
                 "(?, ?, ?, ?, ?, ?, ?, ?, CAST(? AS jsonb))"));
@@ -109,7 +115,7 @@ public class SpanIngestionRepositoryImpl implements SpanIngestionRepository {
                 )
                 VALUES %s
                 ON CONFLICT (trace_id, span_id) DO NOTHING
-                RETURNING trace_id, parent_span_id, service, start_time, end_time, status
+                RETURNING trace_id, parent_span_id, service, operation, start_time, end_time, status
                 """.formatted(values);
 
         //used to improve batching the save rather tahn one by one save which saveAll() or EntityManager.merge() does. 
@@ -138,6 +144,7 @@ public class SpanIngestionRepositoryImpl implements SpanIngestionRepository {
                     resultSet.getObject("trace_id", UUID.class),
                     resultSet.getObject("parent_span_id", UUID.class),
                     resultSet.getString("service"),
+                    resultSet.getString("operation"),
                     resultSet.getLong("start_time"),
                     resultSet.getLong("end_time"),
                     resultSet.getString("status")));
@@ -149,6 +156,7 @@ public class SpanIngestionRepositoryImpl implements SpanIngestionRepository {
             UUID traceId,
             UUID parentSpanId,
             String service,
+            String operation,
             long startTime,
             long endTime,
             String status) {

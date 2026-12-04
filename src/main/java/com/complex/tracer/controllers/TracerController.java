@@ -47,7 +47,6 @@ public class TracerController {
     @Transactional
     public ResponseEntity<String> postSpans(@RequestBody SpanRequest spanRequest) {
         
-        // spanRepository.clearIngestedData(); // TEMP: remove after testing.
         if (spanRequest.spans().size() < 1) {
             return ResponseEntity.ok("Span is empty");
         }

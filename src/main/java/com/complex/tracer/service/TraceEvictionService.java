@@ -63,7 +63,6 @@ public class TraceEvictionService {
         if (!evictionEnabled) {
             return;
         }
-        System.out.println("I'm running evict now");
         Instant now = Instant.now();
         long cutoffNanos = now.getEpochSecond() * 1_000_000_000L + now.getNano() - evictionWindowNanos;
 
@@ -71,14 +70,6 @@ public class TraceEvictionService {
         List<UUID> ids = traceRepository.findExpiredTraceIds(cutoffNanos, EVICT_BATCH_SIZE);
         if (ids.isEmpty()) {
             return;
-        }
-
-        // log what is being evicted before the cascading delete removes it
-        //TEMP: used for developement
-        for (UUID id : ids) {
-            List<Map<String, Object>> spans = jdbcTemplate.queryForList(SELECT_SPANS_FOR_TRACE_SQL, id);
-            System.out.printf("Evicting trace %s with %d spans: %s%n", id, spans.size(), spans);
-            log.info("Evicting trace {} with {} spans: {}", id, spans.size(), spans);
         }
 
         // cascades to spans via ON DELETE CASCADE

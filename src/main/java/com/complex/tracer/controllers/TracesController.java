@@ -24,7 +24,6 @@ import com.complex.tracer.models.SpanModel;
 import com.complex.tracer.models.TraceModel;
 import com.complex.tracer.repository.SpanRepository;
 import com.complex.tracer.repository.TraceRepository;
-import com.fasterxml.jackson.annotation.JsonInclude;
 import com.fasterxml.jackson.annotation.JsonProperty;
 
 /**
@@ -210,7 +209,6 @@ public class TracesController {
     public record SpanResponse(
             @JsonProperty("trace_id") UUID traceId,
             @JsonProperty("span_id") UUID spanId,
-            @JsonInclude(JsonInclude.Include.NON_NULL)
             @JsonProperty("parent_span_id") UUID parentSpanId,
             String service,
             String operation,

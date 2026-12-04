@@ -10,6 +10,7 @@ import java.util.Map;
 import java.util.TreeMap;
 import java.util.UUID;
 
+import org.springframework.jdbc.core.BatchPreparedStatementSetter;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -61,13 +62,15 @@ public class SpanIngestionRepositoryImpl implements SpanIngestionRepository {
             spansByTrace.computeIfAbsent(span.getTraceId(), ignored -> new ArrayList<>()).add(span);
         }
 
-        // upsert trace rows (insert or refresh start/end time)
+        List<Object[]> traceBatchArgs = new ArrayList<>(spansByTrace.size());
         for (Map.Entry<UUID, List<SpanModel>> entry : spansByTrace.entrySet()) {
             List<SpanModel> traceSpans = entry.getValue();
             long minStart = traceSpans.stream().mapToLong(SpanModel::getStartTime).min().orElseThrow();
             long maxEnd = traceSpans.stream().mapToLong(SpanModel::getEndTime).max().orElseThrow();
-            traceRepository.upsertTrace(entry.getKey(), minStart, maxEnd);
+            traceBatchArgs.add(new Object[]{entry.getKey(), minStart, maxEnd});
         }
+        // batch upsert traces rather than one by one
+        batchUpsertTraces(traceBatchArgs);
 
         // chunked insert of spans via JdbcTemplate
         List<InsertedSpan> insertedSpans = new ArrayList<>();
@@ -81,7 +84,7 @@ public class SpanIngestionRepositoryImpl implements SpanIngestionRepository {
             insertedByTrace.computeIfAbsent(span.traceId(), ignored -> new ArrayList<>()).add(span);
         }
 
-        // update trace summary from the inserted spans
+        List<Object[]> summaryBatchArgs = new ArrayList<>(insertedByTrace.size());
         for (Map.Entry<UUID, List<InsertedSpan>> entry : insertedByTrace.entrySet()) {
             List<InsertedSpan> traceSpans = entry.getValue();
             int spanCount = traceSpans.size();
@@ -89,19 +92,84 @@ public class SpanIngestionRepositoryImpl implements SpanIngestionRepository {
             long minStart = traceSpans.stream().mapToLong(InsertedSpan::startTime).min().orElseThrow();
             long maxEnd = traceSpans.stream().mapToLong(InsertedSpan::endTime).max().orElseThrow();
             String rootService = traceSpans.stream()
-                    .filter(span -> span.parentSpanId() == null)
-                    .map(InsertedSpan::service)
-                    .findFirst()
-                    .orElse(null);
+            .filter(span -> span.parentSpanId() == null)
+            .map(InsertedSpan::service)
+            .findFirst()
+            .orElse(null);
             String rootOperation = traceSpans.stream()
-                    .filter(span -> span.parentSpanId() == null)
-                    .map(InsertedSpan::operation)
-                    .findFirst()
-                    .orElse(null);
-
-            traceRepository.updateTraceSummary(entry.getKey(), spanCount, hasError, minStart, maxEnd, rootService,
-                    rootOperation);
+            .filter(span -> span.parentSpanId() == null)
+            .map(InsertedSpan::operation)
+            .findFirst()
+            .orElse(null);
+            
+            summaryBatchArgs.add(new Object[]{
+                spanCount, hasError, minStart, maxEnd, rootService, rootOperation, entry.getKey()
+            });
         }
+        // batch update trace summary from the inserted spans 
+        batchUpdateTraceSummary(summaryBatchArgs);
+    }
+
+    private void batchUpsertTraces(List<Object[]> batchArgs) {
+        if (batchArgs.isEmpty()) {
+            return;
+        }
+        jdbcTemplate.batchUpdate(
+                """
+                INSERT INTO traces (trace_id, start_time, end_time)
+                VALUES (?, ?, ?)
+                ON CONFLICT (trace_id)
+                DO UPDATE SET start_time = EXCLUDED.start_time, end_time = EXCLUDED.end_time
+                """,
+                new BatchPreparedStatementSetter() {
+                    @Override
+                    public void setValues(PreparedStatement ps, int i) throws SQLException {
+                        Object[] arg = batchArgs.get(i);
+                        ps.setObject(1, arg[0]);
+                        ps.setLong(2, (Long) arg[1]);
+                        ps.setLong(3, (Long) arg[2]);
+                    }
+
+                    @Override
+                    public int getBatchSize() {
+                        return batchArgs.size();
+                    }
+                });
+    }
+
+    private void batchUpdateTraceSummary(List<Object[]> batchArgs) {
+        if (batchArgs.isEmpty()) {
+            return;
+        }
+        jdbcTemplate.batchUpdate(
+                """
+                UPDATE traces SET
+                    span_count = ?,
+                    has_error = has_error OR ?,
+                    start_time = LEAST(start_time, ?),
+                    end_time = GREATEST(end_time, ?),
+                    root_service = COALESCE(root_service, ?),
+                    root_operation = COALESCE(root_operation, ?)
+                WHERE trace_id = ?
+                """,
+                new BatchPreparedStatementSetter() {
+                    @Override
+                    public void setValues(PreparedStatement ps, int i) throws SQLException {
+                        Object[] arg = batchArgs.get(i);
+                        ps.setInt(1, (Integer) arg[0]);
+                        ps.setBoolean(2, (Boolean) arg[1]);
+                        ps.setLong(3, (Long) arg[2]);
+                        ps.setLong(4, (Long) arg[3]);
+                        ps.setString(5, (String) arg[4]);
+                        ps.setString(6, (String) arg[5]);
+                        ps.setObject(7, arg[6]);
+                    }
+
+                    @Override
+                    public int getBatchSize() {
+                        return batchArgs.size();
+                    }
+                });
     }
 
     private List<InsertedSpan> insertSpanChunk(List<SpanModel> spans) {   

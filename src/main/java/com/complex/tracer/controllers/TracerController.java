@@ -18,7 +18,6 @@ import com.complex.tracer.models.SpanModel;
 import com.complex.tracer.repository.SpanRepository;
 import com.fasterxml.jackson.annotation.JsonProperty;
 
-// @RequestMapping("/api")
 @RestController
 public class TracerController {
 
@@ -44,22 +43,18 @@ public class TracerController {
     }
 
     @PostMapping("/spans")
-    @Transactional
     public ResponseEntity<String> postSpans(@RequestBody SpanRequest spanRequest) {
         
         if (spanRequest.spans().size() < 1) {
             return ResponseEntity.ok("Span is empty");
         }
         List<Span> userSpans = spanRequest.spans();
-        System.out.println("Span Length   " + userSpans.size());
         Instant now = Instant.now();
         long cutOffInNanos = now.getEpochSecond() * 1_000_000_000L + now.getNano()
                 - Duration.ofSeconds(evictionWindowSeconds).toNanos();
         List<SpanModel> spansToSave = userSpans.stream()
                 .filter(span -> {
                     boolean isValid = span.startTime() >= cutOffInNanos;
-                    System.out.println("Span endtime " + span.startTime());
-                    System.out.println("Cut Off " + cutOffInNanos);
                     double diffInSeconds = (span.startTime() - cutOffInNanos) / 1_000_000_000.0;
 System.out.println("Difference in seconds: " + diffInSeconds);
 

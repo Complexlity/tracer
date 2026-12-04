@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"log/slog"
@@ -32,8 +33,17 @@ type Config struct {
 
 // SentRecord holds metadata about a successfully dispatched trace.
 type SentRecord struct {
-	SentAt    time.Time
-	SpanCount int
+	SentAt       time.Time
+	TraceStartAt time.Time
+	SpanCount    int
+}
+
+type Stats struct {
+	RequestsAttempted int64 `json:"requests_attempted"`
+	RequestsSucceeded int64 `json:"requests_succeeded"`
+	RequestsFailed    int64 `json:"requests_failed"`
+	RequestsCancelled int64 `json:"requests_cancelled"`
+	SpansSent         int64 `json:"spans_sent"`
 }
 
 type TriggerResult struct {
@@ -49,8 +59,14 @@ type Emitter struct {
 	mu     sync.Mutex
 	client *http.Client
 
-	// lifecycle for HTTP-controlled start/stop
-	cancel context.CancelFunc
+	lifecycleMu       sync.Mutex
+	cancel            context.CancelFunc
+	workers           sync.WaitGroup
+	requestsAttempted atomic.Int64
+	requestsSucceeded atomic.Int64
+	requestsFailed    atomic.Int64
+	requestsCancelled atomic.Int64
+	spansSent         atomic.Int64
 }
 
 // New constructs an Emitter with the given configuration.
@@ -72,6 +88,9 @@ func New(cfg Config) *Emitter {
 // It returns immediately; workers run in the background until Stop is called
 // or the base context is cancelled.
 func (e *Emitter) Start(baseCtx context.Context) error {
+	e.lifecycleMu.Lock()
+	defer e.lifecycleMu.Unlock()
+
 	e.mu.Lock()
 	if e.cancel != nil {
 		e.mu.Unlock()
@@ -79,26 +98,44 @@ func (e *Emitter) Start(baseCtx context.Context) error {
 	}
 	ctx, cancel := context.WithCancel(baseCtx)
 	e.cancel = cancel
+	e.workers.Add(e.cfg.Workers)
 	e.mu.Unlock()
 
 	for i := range e.cfg.Workers {
 		go func(workerID int) {
+			defer e.workers.Done()
 			rng := rand.New(rand.NewSource(time.Now().UnixNano() + int64(workerID)))
-			var dummySpans, dummyTraces atomic.Int64
-			e.runWorker(ctx, rng, &dummySpans, &dummyTraces)
+			var totalSpans, totalTraces atomic.Int64
+			e.runWorker(ctx, rng, &totalSpans, &totalTraces)
 		}(i)
 	}
 	return nil
 }
 
-// Stop halts emission. It is safe to call when not running.
+// Stop halts emission and waits until all workers have exited.
 func (e *Emitter) Stop() {
+	e.lifecycleMu.Lock()
+	defer e.lifecycleMu.Unlock()
+
 	e.mu.Lock()
-	if e.cancel != nil {
-		e.cancel()
-		e.cancel = nil
-	}
+	cancel := e.cancel
+	e.cancel = nil
 	e.mu.Unlock()
+
+	if cancel != nil {
+		cancel()
+	}
+	e.workers.Wait()
+}
+
+func (e *Emitter) Stats() Stats {
+	return Stats{
+		RequestsAttempted: e.requestsAttempted.Load(),
+		RequestsSucceeded: e.requestsSucceeded.Load(),
+		RequestsFailed:    e.requestsFailed.Load(),
+		RequestsCancelled: e.requestsCancelled.Load(),
+		SpansSent:         e.spansSent.Load(),
+	}
 }
 
 // IsRunning returns true if the emitter is currently emitting spans.
@@ -123,9 +160,9 @@ func (e *Emitter) Sent() map[string]SentRecord {
 func (e *Emitter) EmitOnce(ctx context.Context) (TriggerResult, error) {
 	rng := rand.New(rand.NewSource(time.Now().UnixNano()))
 	spans := e.generateTrace(rng)
-	res, err := e.postSpans(ctx, spans); 
-	if  err != nil {
-		return TriggerResult{},  err
+	res, err := e.postSpans(ctx, spans)
+	if err != nil {
+		return TriggerResult{}, err
 	}
 
 	return TriggerResult{
@@ -196,7 +233,6 @@ func (e *Emitter) Run(ctx context.Context) error {
 	<-tickerDone
 
 	slog.Info("done", "spans", totalSpans.Load(), "traces", totalTraces.Load())
-
 	return nil
 }
 
@@ -209,16 +245,41 @@ func (e *Emitter) runWorker(
 	backoff := 100 * time.Millisecond
 	const maxBackoff = 5 * time.Second
 
-	// surgeUntil: worker fires at 4x rate until this time.
 	var surgeUntil time.Time
+	var lastRequestStart time.Time
 
 	for {
-		// Assemble a batch, sleeping between each trace generation.
-		// This gives each span a real start_time that reflects when it was
-		// "generated".
+		now := time.Now()
+		rate := e.cfg.RatePerWorker
+		if now.Before(surgeUntil) {
+			rate *= 4
+		} else if rng.Float64() < 0.05 {
+			surgeUntil = now.Add(time.Duration(2000+rng.Intn(4000)) * time.Millisecond)
+			rate *= 4
+		}
+
+		interval := time.Duration(-math.Log(rng.Float64()) * float64(time.Second) / rate)
+		nextRequest := now.Add(interval)
+		if !lastRequestStart.IsZero() {
+			nextRequest = lastRequestStart.Add(interval)
+			if nextRequest.Before(now) {
+				nextRequest = now
+			}
+		}
+		if wait := time.Until(nextRequest); wait > 0 {
+			timer := time.NewTimer(wait)
+			select {
+			case <-ctx.Done():
+				timer.Stop()
+				return
+			case <-timer.C:
+			}
+		}
+
 		var batch []span.Span
 		var traceIDs []string
 		var traceCounts []int
+		var traceStarts []time.Time
 		for len(batch) < e.cfg.BatchSize {
 			select {
 			case <-ctx.Done():
@@ -229,48 +290,44 @@ func (e *Emitter) runWorker(
 			spans := e.generateTrace(rng)
 			traceIDs = append(traceIDs, spans[0].TraceID)
 			traceCounts = append(traceCounts, len(spans))
+			startTime := spans[0].StartTime
+			for _, generatedSpan := range spans[1:] {
+				if generatedSpan.StartTime < startTime {
+					startTime = generatedSpan.StartTime
+				}
+			}
+			traceStarts = append(traceStarts, time.Unix(0, startTime))
 			batch = append(batch, spans...)
-
-			now := time.Now()
-			rate := e.cfg.RatePerWorker
-			if now.Before(surgeUntil) {
-				rate *= 4
-			} else if rng.Float64() < 0.05 {
-				surgeUntil = now.Add(time.Duration(2000+rng.Intn(4000)) * time.Millisecond)
-			}
-			meanNs := float64(time.Second) / rate
-			sleep := time.Duration(-math.Log(rng.Float64()) * meanNs)
-			t := time.NewTimer(sleep)
-			select {
-			case <-ctx.Done():
-				t.Stop()
-				return
-			case <-t.C:
-			}
 		}
-		_, err :=e.postSpans(ctx, batch); 
+
+		lastRequestStart = time.Now()
+		_, err := e.postSpans(ctx, batch)
 		if err != nil {
 			slog.Warn("post failed", "err", err)
 			jitter := time.Duration(rng.Int63n(int64(backoff)))
-			bt := time.NewTimer(backoff + jitter)
+			timer := time.NewTimer(backoff + jitter)
 			select {
 			case <-ctx.Done():
-				bt.Stop()
+				timer.Stop()
 				return
-			case <-bt.C:
+			case <-timer.C:
 			}
 			if backoff < maxBackoff {
 				backoff *= 2
 			}
+			lastRequestStart = time.Now()
 			continue
 		}
 
 		backoff = 100 * time.Millisecond
-
-		now := time.Now()
+		now = time.Now()
 		e.mu.Lock()
 		for i, id := range traceIDs {
-			e.sent[id] = SentRecord{SentAt: now, SpanCount: traceCounts[i]}
+			e.sent[id] = SentRecord{
+				SentAt:       now,
+				TraceStartAt: traceStarts[i],
+				SpanCount:    traceCounts[i],
+			}
 		}
 		e.mu.Unlock()
 
@@ -304,9 +361,7 @@ func (e *Emitter) generateTrace(rng *rand.Rand) []span.Span {
 	childCount := 1 + rng.Intn(4) // [1, 4]
 	for range childCount {
 		childOp := pickServiceOp(rng)
-
-		maxOffsetMs := rootDurationMs
-		childOffsetMs := rng.Intn(maxOffsetMs + 1)
+		childOffsetMs := rng.Intn(rootDurationMs + 1)
 		childStart := rootStart.Add(time.Duration(childOffsetMs) * time.Millisecond)
 
 		remainingMs := rootDurationMs - childOffsetMs
@@ -316,7 +371,7 @@ func (e *Emitter) generateTrace(rng *rand.Rand) []span.Span {
 		}
 		childEnd := childStart.Add(time.Duration(childDurationMs) * time.Millisecond)
 
-		child := span.Span{
+		spans = append(spans, span.Span{
 			TraceID:      traceID,
 			SpanID:       uuid.New().String(),
 			ParentSpanID: root.SpanID,
@@ -326,8 +381,7 @@ func (e *Emitter) generateTrace(rng *rand.Rand) []span.Span {
 			EndTime:      childEnd.UnixNano(),
 			Status:       statusString(rng),
 			Tags:         map[string]string{},
-		}
-		spans = append(spans, child)
+		})
 	}
 
 	if rng.Float64() < e.cfg.OutOfOrderProb {
@@ -347,9 +401,8 @@ func statusString(rng *rand.Rand) string {
 	return "error"
 }
 
-func (e *Emitter) postSpans(ctx context.Context, spans []span.Span) (string, error ){
+func (e *Emitter) postSpans(ctx context.Context, spans []span.Span) (string, error) {
 	payload := span.IngestRequest{Spans: spans}
-
 	body, err := json.Marshal(payload)
 	if err != nil {
 		return "", fmt.Errorf("marshal spans: %w", err)
@@ -361,29 +414,39 @@ func (e *Emitter) postSpans(ctx context.Context, spans []span.Span) (string, err
 		bytes.NewReader(body),
 	)
 	if err != nil {
-		return "",fmt.Errorf("build request: %w", err)
+		return "", fmt.Errorf("build request: %w", err)
 	}
 
 	req.Header.Set("Content-Type", "application/json")
+	e.requestsAttempted.Add(1)
 
 	resp, err := e.client.Do(req)
 	if err != nil {
+		if errors.Is(err, context.Canceled) {
+			e.requestsCancelled.Add(1)
+		} else {
+			e.requestsFailed.Add(1)
+		}
 		return "", fmt.Errorf("post /spans: %w", err)
 	}
-	// defer func() {
-	// 	io.Copy(io.Discard, resp.Body)
-	// 	resp.Body.Close()
-	// }()
 	defer resp.Body.Close()
 
 	bodyBytes, err := io.ReadAll(resp.Body)
 	if err != nil {
+		if errors.Is(err, context.Canceled) {
+			e.requestsCancelled.Add(1)
+		} else {
+			e.requestsFailed.Add(1)
+		}
 		return "", fmt.Errorf("failed to read response body: %w", err)
 	}
 
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+		e.requestsFailed.Add(1)
 		return "", fmt.Errorf("post /spans: unexpected status %d", resp.StatusCode)
 	}
 
+	e.requestsSucceeded.Add(1)
+	e.spansSent.Add(int64(len(spans)))
 	return string(bodyBytes), nil
 }

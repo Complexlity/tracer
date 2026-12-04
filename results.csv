@@ -1,0 +1,5 @@
+workers,rate,target_min_spans_s,achieved_spans_s,p50_ms,p95_ms,p99_ms,max_ms,error_pct,requests_attempted,requests_succeeded,requests_failed,requests_cancelled,min_target_ratio,hikari_active,hikari_pending,hikari_max,tomcat_busy,cpu_usage,mem_used,verifier_passed,breach_reason
+20,5,1000,2617.508,,,,163.927,0.00,13948,13948,0,0,2.617508,0.0,0.0,30.0,,0.032748140212783564,183326656,true,""
+40,5,2000,5528.859,,,,189.876,0.00,30964,30925,0,39,2.764430,2.0,0.0,30.0,,0.0449573756418208,190592088,true,""
+50,10,5000,10496.667,,,,1059.169,0.00,63380,63350,0,30,2.099333,8.0,0.0,30.0,,0.09704079140694122,197223576,true,""
+100,10,10000,6461.351,,,,2380.173,0.00,20977,20886,0,91,0.646135,8.0,0.0,30.0,,0.05353728278876317,2.7327388E+8,N/A,"throughput 53% < 80%"

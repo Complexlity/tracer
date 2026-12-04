@@ -95,6 +95,7 @@ class TracesControllerIntegrationTests {
         // first page, no limit
         ResponseEntity<Map> page = rest.getForEntity(url("/traces?limit=10"), Map.class);
         assertEquals(HttpStatus.OK, page.getStatusCode());
+        assertThat(page.getHeaders().getFirst("X-Trace-Cutoff-Nanos")).isNotBlank();
         Map<String, Object> pageBody = body(page);
         assertEquals(2, pageBody.get("total"));
         assertThat(traces(pageBody)).hasSize(2);

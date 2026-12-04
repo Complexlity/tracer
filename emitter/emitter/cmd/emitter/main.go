@@ -80,7 +80,7 @@ func run() error {
 	e := emitter.New(cfg)
 
 	if *listenAddr != "" {
-		return runTriggerServer(*listenAddr, e)
+		return runTriggerServer(*listenAddr, cfg)
 	}
 
 	ctx, cancel := context.WithTimeout(context.Background(), *duration)
@@ -91,9 +91,18 @@ func run() error {
 	}
 
 	if *verify {
-		v := verifier.New(*target, *window, e.Sent())
-		if err := v.Run(); err != nil {
+		v := verifier.New(*target, e.Sent())
+		summary, err := v.Run()
+		if err != nil {
 			return err
+		}
+		slog.Info("verification summary",
+			"expected", summary.Expected,
+			"found", summary.Found,
+			"missing", summary.Missing,
+			"span_mismatches", summary.SpanMismatches)
+		if !summary.Passed {
+			return fmt.Errorf("verification failed")
 		}
 	}
 

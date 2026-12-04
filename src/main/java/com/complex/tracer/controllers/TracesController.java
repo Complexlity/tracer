@@ -33,7 +33,8 @@ import com.fasterxml.jackson.annotation.JsonProperty;
  * <ul>
  *   <li>{@code GET /traces?limit=&offset=} returns {@code { traces: [...], total }},
  *       where {@code total} is the number of traces in the rolling window before
- *       pagination and {@code traces} is the current page.</li>
+ *       pagination and {@code traces} is the current page. The response header
+ *       {@code X-Trace-Cutoff-Nanos} contains the exact rolling-window cutoff.</li>
  *   <li>{@code GET /traces/{traceId}} returns the full span list for a trace,
  *       or 404 when no trace with that id exists.</li>
  * </ul>
@@ -78,7 +79,9 @@ public class TracesController {
         List<TraceSummary> traces = rows.stream()
                 .map(this::toSummary)
                 .toList();
-        return ResponseEntity.ok(new TracesResponse(traces, total));
+        return ResponseEntity.ok()
+                .header("X-Trace-Cutoff-Nanos", Long.toString(cutoffNanos))
+                .body(new TracesResponse(traces, total));
     }
 
     /**

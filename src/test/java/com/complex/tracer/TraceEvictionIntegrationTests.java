@@ -65,6 +65,7 @@ class TraceEvictionIntegrationTests {
         assertEquals(1, jdbcTemplate.queryForObject(
                 "SELECT COUNT(*) FROM spans WHERE trace_id = ?", Integer.class, freshTraceId));
 
+        evictionService.setEvictionEnabled(true);
         evictionService.evict();
 
         assertEquals(0, jdbcTemplate.queryForObject(

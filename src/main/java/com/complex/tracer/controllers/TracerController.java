@@ -6,6 +6,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.ResponseEntity;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -22,6 +23,9 @@ import com.fasterxml.jackson.annotation.JsonProperty;
 public class TracerController {
 
     private final SpanRepository spanRepository;
+
+    @Value("${eviction.window.seconds:60}")
+    private int evictionWindowSeconds;
 
     public TracerController(SpanRepository spanRepository) {
         this.spanRepository = spanRepository;
@@ -49,10 +53,9 @@ public class TracerController {
         }
         List<Span> userSpans = spanRequest.spans();
         System.out.println("Span Length   " + userSpans.size());
-        int EVICTION_WINDOW_IN_SECONDS = 30;
-        Instant cutOffInSeconds = Instant.now().minus(Duration.ofSeconds(EVICTION_WINDOW_IN_SECONDS));
-        //Cutoff needs to be in nanoseconds to have the same units
-        long cutOffInNanos = cutOffInSeconds.getEpochSecond() * 1_000_000_000L + cutOffInSeconds.getNano(); 
+        Instant now = Instant.now();
+        long cutOffInNanos = now.getEpochSecond() * 1_000_000_000L + now.getNano()
+                - Duration.ofSeconds(evictionWindowSeconds).toNanos();
         List<SpanModel> spansToSave = userSpans.stream()
                 .filter(span -> {
                     boolean isValid = span.startTime() >= cutOffInNanos;
